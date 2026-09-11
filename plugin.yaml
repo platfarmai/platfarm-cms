@@ -1,0 +1,47 @@
+# PlatFarm CMS plugin — install into a PlatFarm instance with:
+#   pctl install ./platfarm-cms
+# Requires PlatFarm permission-manifest v1 (specs/003).
+manifest: v1
+id: svc-cms
+version: 0.1.0
+lang: go
+trust: first-party
+
+source:
+  type: build                    # local build; for marketplace publish as image+digest
+
+mount:
+  path: /api/cms
+  strip_path: false
+  public_routes:
+    - GET /public/*
+
+auth:
+  required: true
+  accept_service_tokens: []
+
+limits:
+  rate_per_minute: 120
+
+roles:
+  vocabulary:
+    - { name: admin,  desc: Manage members and all content }
+    - { name: editor, desc: Edit and publish all content }
+    - { name: author, desc: Create and edit own drafts }
+  bootstrap: platform-admin=admin
+
+exposes:
+  scopes:
+    - { name: read, desc: Read published content }
+
+runtime:
+  port: 8080
+  health: /healthz
+  env:
+    - DATABASE_URL
+
+data:
+  database: pf_svc_cms
+
+test:
+  command: /contract-test
