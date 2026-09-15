@@ -31,6 +31,9 @@ func main() {
 
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
 
+	// Admin SPA embedded under /api/cms/console (SSO shell iframe; auth at gateway)
+	mountConsole(r)
+
 	// Public: published content only
 	r.GET("/api/cms/public/contents", s.handlePublicList)
 	r.GET("/api/cms/public/contents/:id", s.handlePublicGet)

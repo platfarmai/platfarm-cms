@@ -34,6 +34,11 @@ exposes:
   scopes:
     - { name: read, desc: Read published content }
 
+admin_ui:
+  path: /console
+  embed: true
+  title: CMS
+
 runtime:
   port: 8080
   health: /healthz
