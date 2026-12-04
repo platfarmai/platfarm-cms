@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
@@ -84,19 +85,16 @@ func (s *server) handleListMembers(c *gin.Context) {
 		Role     string `json:"role"`
 		Created  string `json:"createdAt"`
 	}
-	var out []member
+	out := []member{}
 	for rows.Next() {
 		var m member
-		var ts interface{ Format(string) string }
+		var ts time.Time
 		if err := rows.Scan(&m.UserID, &m.Username, &m.Role, &ts); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
-		m.Created = ts.Format("2006-01-02T15:04:05Z")
+		m.Created = ts.UTC().Format(time.RFC3339)
 		out = append(out, m)
-	}
-	if out == nil {
-		out = []member{}
 	}
 	c.JSON(http.StatusOK, out)
 }
