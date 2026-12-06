@@ -1,9 +1,30 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 
-// Served behind the gateway at /api/cms/console/ (see plugin.yaml admin_ui).
 export default defineConfig({
   base: "/api/cms/console/",
-  plugins: [vue()],
-  build: { outDir: "dist", emptyOutDir: true },
+  plugins: [
+    vue({
+      template: {
+        compilerOptions: {
+          isCustomElement: (tag) => tag.startsWith("pf-"),
+        },
+      },
+    }),
+  ],
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    manifest: true,
+    rollupOptions: {
+      input: "src/main.js",
+    },
+  },
+  server: {
+    proxy: {
+      "/api": "http://localhost:18000",
+      "/auth": "http://localhost:18000",
+      "/platform": "http://localhost:18000",
+    },
+  },
 });

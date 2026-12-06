@@ -1,14 +1,15 @@
-# PlatFarm CMS plugin — install into a PlatFarm instance with:
+# svc-cms — 多租户内容编审、角色分级工作流与 Agent Mesh 受控发布插件 (v0.2.0)
+# 安装方式：
 #   pctl install ./platfarm-cms
-# Requires PlatFarm permission-manifest v1 (specs/003).
+#   或配置 PF_SERVICES_DIR 挂载后执行 pctl sync && pctl reload
 manifest: v1
 id: svc-cms
-version: 0.1.0
+version: 0.2.0
 lang: go
 trust: first-party
 
 source:
-  type: build                    # local build; for marketplace publish as image+digest
+  type: build
 
 mount:
   path: /api/cms
@@ -18,32 +19,83 @@ mount:
 
 auth:
   required: true
-  accept_service_tokens: []
+  accept_service_tokens:
+    - "*"
+
+permissions:
+  needs_identity: true
+  calls:
+    - svc-audit:write
+    - svc-realtime:publish
 
 limits:
-  rate_per_minute: 120
+  rate_per_minute: 300
 
 roles:
   vocabulary:
-    - { name: admin,  desc: Manage members and all content }
-    - { name: editor, desc: Edit and publish all content }
-    - { name: author, desc: Create and edit own drafts }
+    - { name: admin,  desc: 管理团队成员角色与当前租户全部栏目内容 }
+    - { name: editor, desc: 编辑、审核发布与归档当前租户全部内容 }
+    - { name: author, desc: 创建、编辑自己的草稿并提交审核 }
   bootstrap: platform-admin=admin
 
 exposes:
   scopes:
-    - { name: read, desc: Read published content }
+    - { name: read,  desc: 读取栏目与内容列表 }
+    - { name: write, desc: 创建草稿与编审内容 }
+
+open_api:
+  - { route: "GET /api/cms/contents",  scope: read }
+  - { route: "POST /api/cms/contents", scope: write }
+
+mcp_tools:
+  - name: cms.list_contents
+    desc: 查询当前租户 CMS 内容列表（含草稿、待审与已发布文章）
+    route: GET /api/cms/contents
+    scope: read
+    input_schema:
+      type: object
+      properties:
+        status: { type: string, enum: [draft, in_review, published, archived] }
+        category: { type: string }
+        q: { type: string }
+  - name: cms.create_draft
+    desc: 在 CMS 中创建新的文章草稿（默认 draft 状态，安全不直接对外公开）
+    route: POST /api/cms/contents
+    scope: write
+    input_schema:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        body: { type: string }
+        slug: { type: string }
+        category: { type: string }
+        summary: { type: string }
+  - name: cms.publish_content
+    desc: 将待审核文章正式对外发布上线（对外公开操作，触发人工审批闸门）
+    route: POST /api/cms/publish
+    scope: write
+    approval_required: true
+    input_schema:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer }
 
 admin_ui:
   path: /console
   embed: true
-  title: CMS
+  title: "内容管理"
 
 runtime:
   port: 8080
   health: /healthz
   env:
+    - CMS_DATABASE_URL
     - DATABASE_URL
+    - GATEWAY_URL
+    - PF_CLIENT_ID
+    - PF_CLIENT_SECRET
 
 data:
   database: pf_svc_cms

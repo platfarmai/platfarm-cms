@@ -1,65 +1,72 @@
-# PlatFarm CMS
+# PlatFarm CMS (`svc-cms` v0.2.0)
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Content management plugin for [PlatFarm](https://github.com/platfarmai/platfarm). Editorial roles (`admin` / `editor` / `author`) live in this service; the platform only supplies identity.
+Multi-tenant editorial content management & governed AI publishing plugin for [PlatFarm](https://github.com/platfarmai/platfarm). Editorial roles (`admin` / `editor` / `author`) live in this service (L3), while the platform provides RS256 SSO identity, `tenantId` context, `svc-audit` compliance trails, `svc-realtime` push notifications, and `svc-mesh` Human-in-the-Loop (HITL) MCP governance.
 
-## Install into a PlatFarm instance
+## What's New in v0.2.0
+
+- **Zero-CGO ORM & Single-DB Multi-Schema (`pform`)**: Shares PlatFarm's root `DATABASE_URL` with automatic schema isolation (`?search_path=svc_cms`) or accepts a dedicated `CMS_DATABASE_URL` override; append-only SQL migrations (`migrations/001_init.sql`) run safely under `pg_advisory_lock` and execute in milliseconds on pure-Go `:memory:` SQLite for unit tests.
+- **Fail-Closed Multi-Tenant Isolation (`pform.TenantRepo`)**: Every `contents` and `cms_members` query, mutation, and delete is strictly scoped to `claims.TenantId`.
+- **Inertia.js + Vue 3 + `pf-ui` Console (`pfinertia`)**: Embedded 3-tab admin workbench at `/api/cms/console` with same-origin `pf_access` Cookie SSO (zero second login, ~70 KB bundle).
+- **Governed Agent Mesh MCP Tools (`mcp_tools`)**: Auto-exported to `PF_MCP_CATALOG` via `pctl sync` — AI agents can query and create drafts freely, while `cms.publish_content` enforces `approval_required: true` (HITL gate).
+- **East-West Event Integration (`pfclient`)**: Emits `svc-audit` events and `svc-realtime` push notifications (`cms.content.published`, `cms.content.archived`) on state transitions.
+
+## Install into a PlatFarm Instance
 
 ```bash
-# from a checkout of this repo, inside a running PlatFarm root:
+# Local plugin directory install (auto-provisions schema, runs contract test, hot-reloads Kong):
 pctl install /path/to/platfarm-cms
-# or, once published as an image:
-# pctl install market://svc-cms@0.1.0
+
+# Or mount via PF_SERVICES_DIR in .env and zero-downtime reload:
+pctl sync && pctl reload
 ```
 
-Requires:
-- PlatFarm with permission-manifest v1 (`manifest: v1` / roles / exposes)
-- A Postgres database reachable via `DATABASE_URL` (default: `pf_svc_cms`)
+## L3 Editorial Role Matrix
 
-## Role matrix
-
-| Action | admin | editor | author |
-|---|---|---|---|
-| Manage members | ✅ | ❌ | ❌ |
-| Edit/publish any content | ✅ | ✅ | ❌ |
-| Create / edit own draft / submit for review | ✅ | ✅ | ✅ |
+| Action | `admin` | `editor` | `author` |
+| :--- | :---: | :---: | :---: |
+| Manage tenant team members (`/api/cms/members`) | ✅ | ❌ | ❌ |
+| View / edit / submit any draft in tenant | ✅ | ✅ | ❌ (own only) |
+| Publish (`in_review → published`) & Archive (`published → archived`) | ✅ | ✅ | ❌ |
+| Create / edit / delete own draft & submit for review | ✅ | ✅ | ✅ |
 
 Content state machine: `draft → in_review → published → archived`.
 
-## API
+## HTTP API & MCP Tools
 
+```text
+GET    /healthz, /readyz
+GET    /api/cms/me
+GET    /api/cms/public/contents[?tenantId=0&category=...]   (published only, no auth)
+GET    /api/cms/public/contents/:id                         (published only, no auth)
+GET    /api/cms/contents[?status=...&category=...&q=...]    (admin/editor/author)
+POST   /api/cms/contents                                    (admin/editor/author -> 201 draft)
+GET    /api/cms/contents/:id                                (admin/editor/author)
+PATCH  /api/cms/contents/:id                                (admin/editor/author, draft/in_review)
+DELETE /api/cms/contents/:id                                (owner or admin/editor, draft/archived)
+POST   /api/cms/contents/:id/{submit|publish|archive}
+POST   /api/cms/publish                                     (admin/editor, {"id"} MCP shortcut)
+GET    /api/cms/members                                     (admin)
+POST   /api/cms/members                                     (admin)
+DELETE /api/cms/members/:userId                             (admin)
 ```
-GET  /api/cms/me
-GET/POST /api/cms/members                 (admin)
-GET/POST /api/cms/contents                (admin/editor/author)
-PATCH    /api/cms/contents/:id
-POST     /api/cms/contents/:id/{submit|publish|archive}
-GET      /api/cms/public/contents[/:id]   (published only, no auth)
-```
 
-## Admin UI
+| MCP Tool | Route | Scope | HITL Gate |
+| :--- | :--- | :---: | :---: |
+| `cms.list_contents` | `GET /api/cms/contents` | `read` | No |
+| `cms.create_draft` | `POST /api/cms/contents` | `write` | No |
+| `cms.publish_content` | `POST /api/cms/publish` | `write` | **`approval_required: true`** |
 
-A Vue SPA (in `web/`) is built and embedded into the binary, served at
-`/api/cms/console` and declared as `admin_ui` in `plugin.yaml`. It appears in the
-PlatFarm console shell (`/platform/console`) as an embedded iframe with
-same-origin cookie SSO — **no second login**. Views: content list + editor with
-the `draft → in_review → published → archived` state machine, and member
-management (admin only).
-
-## Develop
+## Local Development & Zero-Docker Unit Tests
 
 ```bash
-# backend (SPA is embedded; a placeholder web/dist keeps go:embed compiling)
-go mod tidy && go build -o /dev/null .
+# Build Vue 3 + Inertia + pf-ui console (outputs web/dist)
+cd web && npm install && npm run build && cd ..
 
-# admin SPA
-cd web && npm install && npm run build   # outputs web/dist, embedded by the Go build
+# Run zero-CGO unit tests on in-memory SQLite (auth, L3 role matrix, multi-tenant isolation, Inertia SSR)
+CGO_ENABLED=0 go test -v ./...
 
-# full image (multi-stage: node build → go embed)
-docker build -t platfarm-svc-cms .
-
-# contract tests run inside the container via `pctl check --e2e`
+# Build self-contained OCI plugin image
+docker build -t platfarm-svc-cms:0.2.0 .
 ```
-
-Spec: PlatFarm `specs/changes/004-svc-cms/` (backend) + `006-admin-shell` (SSO).
