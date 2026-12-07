@@ -434,6 +434,33 @@ func TestMultiTenantIsolation(t *testing.T) {
 	if w, _ := doJSONReq(t, r, http.MethodDelete, "/api/cms/members/102", admin20, nil); w.Code != http.StatusNotFound {
 		t.Fatalf("tenant 20 admin deleting tenant 10 member must return 404, got %d", w.Code)
 	}
+
+	// Publish Tenant 10's article and verify unparameterized /public/contents defaults strictly to tenant_id=0!
+	if w, _ := doJSONReq(t, r, http.MethodPost, fmt.Sprintf("/api/cms/contents/%d/publish", t10ContentID), admin10, nil); w.Code != http.StatusOK {
+		t.Fatalf("tenant 10 publish failed: %d", w.Code)
+	}
+	wPubDefault, rawPubDefault := doJSONReq(t, r, http.MethodGet, "/api/cms/public/contents", "", nil)
+	if wPubDefault.Code != http.StatusOK {
+		t.Fatalf("public list without tenantId failed: %d", wPubDefault.Code)
+	}
+	var defaultFeed []ContentView
+	_ = json.Unmarshal(rawPubDefault, &defaultFeed)
+	if len(defaultFeed) != 0 {
+		t.Fatalf("public list without ?tenantId= MUST default to tenant_id=0 and NOT leak tenant 10 articles: %+v", defaultFeed)
+	}
+	if wGetDef, _ := doJSONReq(t, r, http.MethodGet, fmt.Sprintf("/api/cms/public/contents/%d", t10ContentID), "", nil); wGetDef.Code != http.StatusNotFound {
+		t.Fatalf("public get without ?tenantId= MUST return 404 for tenant 10 article, got %d", wGetDef.Code)
+	}
+	// Explicit ?tenantId=10 returns Tenant 10's published article
+	wPub10, rawPub10 := doJSONReq(t, r, http.MethodGet, "/api/cms/public/contents?tenantId=10", "", nil)
+	if wPub10.Code != http.StatusOK {
+		t.Fatalf("public list ?tenantId=10 failed: %d", wPub10.Code)
+	}
+	var feed10 []ContentView
+	_ = json.Unmarshal(rawPub10, &feed10)
+	if len(feed10) != 1 || int(feed10[0].ID) != t10ContentID {
+		t.Fatalf("expected tenant 10 published article with ?tenantId=10, got %+v", feed10)
+	}
 }
 
 func TestInertiaConsoleSSRAndJSON(t *testing.T) {

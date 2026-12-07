@@ -425,35 +425,26 @@ func (s *server) handlePublicList(c *gin.Context) {
 	ctx := requestContextWithTrace(c)
 	categoryFilter := strings.TrimSpace(c.Query("category"))
 
+	tid := 0
 	if rawTID := strings.TrimSpace(c.Query("tenantId")); rawTID != "" {
-		tid, err := strconv.Atoi(rawTID)
-		if err != nil || tid < 0 {
+		parsed, err := strconv.Atoi(rawTID)
+		if err != nil || parsed < 0 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid tenantId"})
 			return
 		}
-		tctx := pform.WithTenantID(ctx, tid)
-		rows, qErr := s.contentRepo.All(tctx, func(db *gorm.DB) *gorm.DB {
-			db = db.Where("status = ?", statusPublished)
-			if categoryFilter != "" {
-				db = db.Where("category = ?", categoryFilter)
-			}
-			return db.Order("id DESC")
-		})
-		if qErr != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": qErr.Error()})
-			return
-		}
-		c.JSON(http.StatusOK, toContentViews(rows))
-		return
+		tid = parsed
 	}
 
-	var rows []CMSContent
-	q := s.db.WithContext(ctx).Where("status = ?", statusPublished)
-	if categoryFilter != "" {
-		q = q.Where("category = ?", categoryFilter)
-	}
-	if err := q.Order("id DESC").Find(&rows).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	tctx := pform.WithTenantID(ctx, tid)
+	rows, qErr := s.contentRepo.All(tctx, func(db *gorm.DB) *gorm.DB {
+		db = db.Where("status = ?", statusPublished)
+		if categoryFilter != "" {
+			db = db.Where("category = ?", categoryFilter)
+		}
+		return db.Order("id DESC")
+	})
+	if qErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": qErr.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, toContentViews(rows))
@@ -467,23 +458,18 @@ func (s *server) handlePublicGet(c *gin.Context) {
 	}
 	ctx := requestContextWithTrace(c)
 
+	tid := 0
 	if rawTID := strings.TrimSpace(c.Query("tenantId")); rawTID != "" {
-		tid, convErr := strconv.Atoi(rawTID)
-		if convErr != nil || tid < 0 {
+		parsed, convErr := strconv.Atoi(rawTID)
+		if convErr != nil || parsed < 0 {
 			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 			return
 		}
-		ct, fErr := s.contentRepo.Find(pform.WithTenantID(ctx, tid), id)
-		if fErr != nil || ct.Status != statusPublished {
-			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
-			return
-		}
-		c.JSON(http.StatusOK, ct.toView())
-		return
+		tid = parsed
 	}
 
-	var ct CMSContent
-	if err := s.db.WithContext(ctx).Where("id = ? AND status = ?", id, statusPublished).First(&ct).Error; err != nil {
+	ct, fErr := s.contentRepo.Find(pform.WithTenantID(ctx, tid), id)
+	if fErr != nil || ct.Status != statusPublished {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}

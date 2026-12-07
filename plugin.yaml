@@ -26,6 +26,7 @@ permissions:
   needs_identity: true
   calls:
     - svc-audit:write
+  optional_calls:
     - svc-realtime:publish
 
 limits:
