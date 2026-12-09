@@ -1,10 +1,10 @@
-# svc-cms — 多租户内容编审、角色分级工作流与 Agent Mesh 受控发布插件 (v0.2.0)
+# svc-cms — 多租户内容编审、角色分级工作流与 Agent Mesh 受控发布插件 (v0.2.1)
 # 安装方式：
 #   pctl install ./platfarm-cms
 #   或配置 PF_SERVICES_DIR 挂载后执行 pctl sync && pctl reload
 manifest: v1
 id: svc-cms
-version: 0.2.0
+version: 0.2.1
 lang: go
 trust: first-party
 
